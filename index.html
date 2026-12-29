@@ -70,7 +70,7 @@ pre{background:#100d0b;border-radius:8px;padding:10px;overflow:auto;font-size:12
 <body>
 <header>
   <h1><b>VIP Car</b> Churrasquinho</h1>
-  <button data-a="sync" aria-label="Sincronização">☁️</button>
+  <button data-a="sync" id="nuvem" aria-label="Sincronização">☁️</button>
 </header>
 <main id="app"><noscript>Ative o JavaScript para usar o app.</noscript></main>
 <div id="bar"></div>
@@ -85,49 +85,168 @@ pre{background:#100d0b;border-radius:8px;padding:10px;overflow:auto;font-size:12
 <script>
 'use strict';
 /* =========================================================================
-   SINCRONIZAÇÃO FUTURA ENTRE DOIS CELULARES (SUPABASE) — ainda DESATIVADA
-   -------------------------------------------------------------------------
-   IMPORTANTE: não envie o "estado inteiro" de um celular por cima do outro.
-   Se os dois venderem o último espetinho ao mesmo tempo, um sobrescreve o
-   outro. A baixa de estoque precisa ser feita NO SERVIDOR, de forma atômica.
-
-   -- SQL inicial (rodar no SQL Editor do Supabase)
-   create table produtos (
-     loja_id uuid, id text, nome text, preco int, custo int,   -- centavos
-     qtd int not null default 0 check (qtd >= 0),
-     primary key (loja_id, id));
-   create table mesas (
-     id text primary key, loja_id uuid, nome text, aberta_em timestamptz);
-   create table linhas (
-     id text primary key, mesa_id text references mesas on delete cascade,
-     produto_id text, preco int, custo int, adicional int default 0);
-   create table vendas (
-     id text primary key, loja_id uuid, dados jsonb, criada_em timestamptz);
-
-   -- baixa atômica: só vende se ainda houver estoque
-   create function vender(p_loja uuid, p_prod text, p_mesa text, p_linha text)
-   returns boolean language plpgsql as $$
-   begin
-     update produtos set qtd = qtd - 1
-       where loja_id = p_loja and id = p_prod and qtd > 0;
-     if not found then return false; end if;
-     insert into linhas(id, mesa_id, produto_id, preco, custo)
-       select p_linha, p_mesa, id, preco, custo from produtos
-       where loja_id = p_loja and id = p_prod;
-     return true;
-   end $$;
-
-   Também será preciso: função equivalente para devolver/fechar, login
-   (Supabase Auth), RLS ativado em TODAS as tabelas e Realtime ligado em
-   produtos, mesas, linhas e vendas. Nunca coloque a chave service_role aqui.
+   SINCRONIZAÇÃO ENTRE APARELHOS (Supabase)
+   Cada alteração vira um "evento" numerado pelo servidor. Todos os aparelhos
+   aplicam os mesmos eventos na mesma ordem. Sem internet, os eventos ficam
+   numa fila no aparelho e sobem depois. Nenhum evento é apagado na nuvem.
+   A chave abaixo é PÚBLICA; quem protege os dados é o login + RLS (ver SQL).
    ========================================================================= */
+const SB_URL = 'https://sfynxbuydtnolawzzhhv.supabase.co';
+const SB_KEY = 'sb_publishable_CGOsOJZAosto39GKraFhsQ_93xcw6au';
+const KEY_SYNC = 'vipcar_sync';
+const clone = o => JSON.parse(JSON.stringify(o));
+function lerSync() { try { return JSON.parse(localStorage.getItem(KEY_SYNC)); } catch (e) { return null; } }
+function gravarSync(c) { try { c ? localStorage.setItem(KEY_SYNC, JSON.stringify(c)) : localStorage.removeItem(KEY_SYNC); return true; } catch (e) { semStorage = true; return false; } }
+
+async function http(caminho, { metodo = 'GET', corpo, token, prefer } = {}) {
+  const h = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (token) h.Authorization = 'Bearer ' + token;
+  if (prefer) h.Prefer = prefer;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(SB_URL + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined, signal: ctl.signal, cache: 'no-store' });
+    const txt = await r.text();
+    if (!r.ok) { const e = new Error(txt.slice(0, 200)); e.status = r.status; throw e; }
+    return txt ? JSON.parse(txt) : null;
+  } finally { clearTimeout(t); }
+}
+const sessao = d => ({ access: d.access_token, refresh: d.refresh_token, expira: Date.now() + (d.expires_in - 60) * 1000, email: d.user && d.user.email });
+
 const Sync = {
-  ativo: false,
-  // Futuro: criar o cliente Supabase e assinar as mudanças (Realtime).
-  iniciar() {},
-  // Chamado a cada operação gravada. Futuro: enfileirar offline e enviar via RPC.
-  registrar(operacao, dados) { if (!this.ativo) return; }
+  estado: 'ok', erro: '', ocupado: false, deNovo: false,
+  ligado() { return !!lerSync(); },
+  async token() {
+    let c = lerSync();
+    if (Date.now() < c.sessao.expira) return c.sessao.access;
+    const d = await http('/auth/v1/token?grant_type=refresh_token', { metodo: 'POST', corpo: { refresh_token: c.sessao.refresh } });
+    c = lerSync(); c.sessao = sessao(d); gravarSync(c);
+    return c.sessao.access;
+  },
+  buscar(token, desde) { return http(`/rest/v1/eventos?select=seq,id,tipo,dados&seq=gt.${desde}&order=seq.asc&limit=500`, { token }); },
+  enviar(token, evs) { return http('/rest/v1/eventos?on_conflict=id', { metodo: 'POST', token, prefer: 'resolution=ignore-duplicates,return=minimal', corpo: evs.map(e => ({ id: e.id, tipo: e.tipo, dados: e.dados })) }); },
+  /* aplica na base o que chegou da nuvem e refaz a tela com o que ainda falta enviar */
+  receber(novos) {
+    const c = lerSync(); if (!c) return;
+    const base = normalizar(c.base);
+    novos.filter(e => e.seq > c.seq).forEach(e => { aplicar(base, e); c.seq = e.seq; });
+    const ids = new Set(novos.map(e => e.id));
+    c.fila = c.fila.filter(e => !ids.has(e.id));
+    c.base = base;
+    const visao = normalizar(clone(base));
+    c.fila.forEach(e => aplicar(visao, e));
+    if (!gravarSync(c)) return;
+    S = visao; salvar();
+    this.pendenteTela = true;
+  },
+  async ciclo() {
+    if (!this.ligado()) return pintarNuvem();
+    if (this.ocupado) { this.deNovo = true; return; }
+    this.ocupado = true;
+    try {
+      const token = await this.token();
+      let c = lerSync();
+      if (c.fila.length) {
+        const lote = c.fila.slice(0, 100);
+        c.enviando = lote.map(e => e.id); gravarSync(c);
+        await this.enviar(token, lote);
+        this.deNovo = this.deNovo || c.fila.length > lote.length;
+      }
+      /* busca depois de enviar: o que enviamos volta já numerado */
+      for (;;) {
+        c = lerSync(); if (!c) break;
+        const novos = await this.buscar(token, c.seq);
+        if (novos.length) this.receber(novos);
+        if (novos.length < 500) break;
+      }
+      this.estado = 'ok'; this.erro = '';
+    } catch (e) {
+      this.erro = e.message;
+      this.estado = e.status === 400 || e.status === 401 || e.status === 403 ? 'login' : 'offline';
+    }
+    this.ocupado = false;
+    atualizarTela();
+    if (this.deNovo && this.estado === 'ok') { this.deNovo = false; setTimeout(() => this.ciclo(), 50); }
+  },
+  registrar(ev) {
+    const c = lerSync(); if (!c) return;
+    const u = c.fila[c.fila.length - 1];
+    /* digitação: junta os valores do mesmo campo antes de enviar */
+    if (ev.tipo === 'campo' && u && u.tipo === 'campo' && u.dados.id === ev.dados.id && u.dados.f === ev.dados.f && !(c.enviando || []).includes(u.id)) c.fila.pop();
+    c.fila.push(ev); gravarSync(c);
+    pintarNuvem();
+    clearTimeout(this.espera); this.espera = setTimeout(() => this.ciclo(), 700);
+  },
+  iniciar() {
+    this.ciclo();
+    setInterval(() => { if (!document.hidden) this.ciclo(); }, 3000);
+    ['online', 'focus'].forEach(n => window.addEventListener(n, () => this.ciclo()));
+    document.addEventListener('visibilitychange', () => this.ciclo());
+  }
 };
+
+/* não redesenha enquanto alguém digita, para o teclado não fechar */
+function atualizarTela() {
+  pintarNuvem();
+  const a = document.activeElement;
+  if (!Sync.pendenteTela || (a && a.tagName === 'INPUT' && $('#app').contains(a))) return;
+  Sync.pendenteTela = false;
+  const n = $('#nomeMesa'), digitado = n ? n.value : '', y = scrollY;
+  render(); scrollTo(0, y);
+  if (digitado && $('#nomeMesa')) $('#nomeMesa').value = digitado;
+}
+function textoNuvem() {
+  const c = lerSync();
+  if (!c) return '☁️ Só aqui';
+  if (Sync.estado === 'login') return '⚠️ Entrar';
+  if (Sync.estado === 'offline') return '📴 ' + (c.fila.length ? c.fila.length + ' a enviar' : 'Sem sinal');
+  return c.fila.length ? '⏳ ' + c.fila.length : '✅ Nuvem';
+}
+function pintarNuvem() { $('#nuvem').textContent = textoNuvem(); }
+
+/* ---------- login e primeira conexão ---------- */
+function telaNuvem() {
+  const c = lerSync();
+  if (c && Sync.estado !== 'login') return abrir(`<h3>☁️ Sincronização</h3><p>Conectado como <b>${esc(c.sessao.email || '')}</b></p>
+    <p style="margin-top:8px">${c.fila.length ? c.fila.length + ' alteração(ões) esperando envio.' : 'Tudo enviado.'}</p>
+    ${Sync.erro ? `<p class="mut">Último erro: ${esc(Sync.erro)}</p>` : ''}
+    <div class="stack"><button class="pri" data-a="sincronizar">Sincronizar agora</button>${c.fila.length ? '' : '<button class="bad" data-a="sair">Desconectar este aparelho</button>'}</div>`);
+  abrir(`<h3>☁️ Entrar para sincronizar</h3><div class="stack">
+    <label>E-mail<input id="email" type="email" autocomplete="username" value="${esc(c ? c.sessao.email || '' : '')}"></label>
+    <label>Senha<input id="senha" type="password" autocomplete="current-password"></label>
+    <button class="pri" data-a="entrar">Entrar</button></div>`);
+}
+let conexao = null;
+async function entrar() {
+  const email = $('#email').value.trim(), password = $('#senha').value;
+  if (!email || !password) return toast('Preencha e-mail e senha');
+  toast('Conectando...');
+  try {
+    const s = sessao(await http('/auth/v1/token?grant_type=password', { metodo: 'POST', corpo: { email, password } }));
+    const c = lerSync();
+    if (c) { c.sessao = s; gravarSync(c); Sync.estado = 'ok'; fechar(); return Sync.ciclo(); }
+    const primeiros = await Sync.buscar(s.access, 0);
+    conexao = { sessao: s, vazia: !primeiros.length };
+    if (conexao.vazia) confirmar('A nuvem está vazia', 'Os dados <b>deste aparelho</b> serão enviados e passam a valer para todos. Faça isso no aparelho que tem o estoque certo.', 'conectar', '', 'Este é o certo: enviar');
+    else confirmar('Usar os dados da nuvem?', 'Este aparelho vai passar a mostrar os dados da nuvem. O que está nele agora <b>não é enviado</b> (uma cópia fica guardada).', 'conectar', '', 'Sim, usar a nuvem');
+  } catch (e) {
+    toast(e.status === 400 ? 'E-mail ou senha incorretos' : e.status ? 'Erro ' + e.status + ': o script SQL foi executado?' : 'Sem internet');
+  }
+}
+async function conectar() {
+  if (!conexao) return;
+  const local = carregar();
+  try {
+    /* confere de novo: outro aparelho pode ter enviado nesse meio tempo */
+    const vazia = !(await Sync.buscar(conexao.sessao.access, 0)).length;
+    if (conexao.vazia && !vazia) { conexao = null; fechar(); return toast('Outro aparelho enviou primeiro. Entre de novo.'); }
+    try { localStorage.setItem(KEY + '_antes_da_nuvem', JSON.stringify(local)); } catch (e) {}
+    const c = { sessao: conexao.sessao, seq: 0, fila: [], base: normalizar({}) };
+    if (vazia) c.fila.push({ id: uid(), tipo: 'restaurar', dados: { estado: local } });
+    if (!gravarSync(c)) return toast('Sem espaço para salvar neste aparelho');
+    if (!vazia) { S = normalizar({}); salvar(); mesaId = null; }
+    conexao = null; fechar(); render(); Sync.estado = 'ok'; Sync.ciclo(); toast('Sincronização ligada');
+  } catch (e) { toast('Não consegui conectar. Tente de novo.'); }
+}
 
 const KEY = 'vipcar_v1';
 const CATS = [['esp','Espetinhos'],['lan','Lanches'],['beb','Sem álcool'],['cer','Cervejas e drinks']];
@@ -177,7 +296,9 @@ function normalizar(d) {
     turnos: lista(d.turnos).map(t => ({ id: String(t.id), inicio: int0(t.inicio), fim: int0(t.fim), bruto: int(t.bruto), custo: int(t.custo),
       qtdVendas: int(t.qtdVendas), pags: Object.fromEntries(PAGS.map(p => [p, int(t.pags && t.pags[p])])),
       itens: lista(t.itens).map(i => ({ nome: String(i.nome), n: int(i.n) })) })),
-    inicioTurno: int0(d.inicioTurno) || Date.now()
+    inicioTurno: int0(d.inicioTurno) || Date.now(),
+    alias: d.alias && typeof d.alias === 'object' ? { ...d.alias } : {},
+    avisos: lista(d.avisos).slice(-20).map(a => ({ id: String(a.id), texto: String(a.texto) }))
   };
 }
 function int0(v) { return Math.max(0, Math.floor(Number(v) || 0)); }
@@ -194,12 +315,87 @@ function salvar() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); semStorage = false; }
   catch (e) { semStorage = true; }
 }
-/* Toda alteração relê o que está salvo, altera e grava (evita estoque negativo mesmo com 2 abas abertas). */
-function mudar(op, fn) {
+/* ---------- eventos de dados: a mesma regra vale neste aparelho e na nuvem ---------- */
+function aplicar(s, ev) {
+  const d = ev.dados;
+  const aviso = texto => { if (!s.avisos.some(a => a.id === ev.id)) s.avisos = s.avisos.concat({ id: ev.id, texto }).slice(-20); };
+  const mesa = id => s.mesas.find(m => m.id === (s.alias[id] || id));
+  const porNome = n => s.mesas.find(m => m.nome.toLowerCase() === n.toLowerCase());
+  const devolver = l => { const p = prodDe(s, l.pid); if (p) p.qtd += 1; };
+  const acharLinha = id => { for (const m of s.mesas) { const i = m.itens.findIndex(l => l.uid === id); if (i >= 0) return [m, i]; } return null; };
+  switch (ev.tipo) {
+    case 'abrirMesa': {
+      const m = porNome(d.nome);
+      if (m) { if (m.id !== d.mesaId) s.alias[d.mesaId] = m.id; }
+      else s.mesas.push({ id: d.mesaId, nome: d.nome, ts: d.ts, itens: [] });
+      return;
+    }
+    case 'adicionar': {
+      const p = prodDe(s, d.linha.pid);
+      let m = mesa(d.mesaId) || porNome(d.mesa);
+      if (!m) { m = { id: d.mesaId, nome: d.mesa, ts: d.ts, itens: [] }; s.mesas.push(m); }
+      if (acharLinha(d.linha.uid)) return false;
+      /* venda feita sem sinal ou ao mesmo tempo em dois aparelhos: não some, mas avisa */
+      if (p && p.qtd > 0) p.qtd -= 1;
+      else aviso(d.linha.nome + ' (' + m.nome + ') foi vendido sem estoque. Confira a contagem e a comanda.');
+      m.itens.push({ ...d.linha });
+      return;
+    }
+    case 'remover': {
+      const a = acharLinha(d.uid); if (!a) return false;
+      devolver(a[0].itens.splice(a[1], 1)[0]); return;
+    }
+    case 'prato': {
+      const a = acharLinha(d.uid); if (!a) return false;
+      Object.assign(a[0].itens[a[1]], { prato: d.prato, pp: d.pp, pc: d.pc }); return;
+    }
+    case 'cancelarMesa': {
+      const m = mesa(d.mesaId); if (!m) return false;
+      m.itens.filter(l => d.uids.includes(l.uid)).forEach(devolver);
+      m.itens = m.itens.filter(l => !d.uids.includes(l.uid));
+      if (!m.itens.length) s.mesas = s.mesas.filter(x => x !== m);
+      return;
+    }
+    case 'pagar': {
+      const m = mesa(d.mesaId), itens = m ? m.itens.filter(l => d.uids.includes(l.uid)) : [];
+      if (!itens.length) { aviso('Uma conta foi fechada em dois aparelhos. Só a primeira foi registrada: confira o pagamento.'); return; }
+      s.vendas.push({ id: d.vendaId, mesaId: m.id, mesa: m.nome, ts: d.ts, pag: d.pag, itens });
+      m.itens = m.itens.filter(l => !d.uids.includes(l.uid));
+      if (!m.itens.length) s.mesas = s.mesas.filter(x => x !== m);
+      else aviso(m.nome + ' ainda tem itens lançados por outro aparelho.');
+      return;
+    }
+    case 'reabrir': {
+      const v = s.vendas.find(x => x.id === d.vendaId); if (!v) return false;
+      s.mesas.push({ id: d.mesaId, nome: porNome(v.mesa) ? v.mesa + ' (reaberta)' : v.mesa, ts: d.ts, itens: v.itens });
+      s.vendas = s.vendas.filter(x => x !== v); return;
+    }
+    case 'fecharTurno': {
+      const dentro = s.vendas.filter(v => d.vendaIds.includes(v.id)); if (!dentro.length) return false;
+      const r = resumo({ ...s, vendas: dentro });
+      s.turnos.unshift({ id: d.turnoId, inicio: s.inicioTurno, fim: d.ts, bruto: r.bruto, custo: r.custo, qtdVendas: r.qtdVendas,
+        pags: r.pags, itens: Object.entries(r.itens).map(([nome, n]) => ({ nome, n })) });
+      s.vendas = s.vendas.filter(v => !dentro.includes(v)); s.inicioTurno = d.ts; return;
+    }
+    case 'passo': { const p = prodDe(s, d.id); if (!p) return false; p.qtd = int(p.qtd + d.n); return; }
+    case 'campo': { const o = d.id === '@adic' ? s.adicional : prodDe(s, d.id); if (!o) return false; o[d.f] = d.v; return; }
+    case 'sabor': { if (prodDe(s, d.produto.id)) return false; s.produtos.push({ ...d.produto }); return; }
+    case 'excluirSabor': {
+      const p = prodDe(s, d.id); if (!p || s.mesas.some(m => m.itens.some(l => l.pid === d.id))) return false;
+      s.vendas.forEach(x => x.itens.forEach(l => { if (l.pid === d.id && !l.custo) l.custo = p.custo; }));
+      s.produtos = s.produtos.filter(x => x !== p); return;
+    }
+    case 'restaurar': { Object.assign(s, normalizar(clone(d.estado))); return; }
+    default: return false;
+  }
+}
+/* grava no aparelho e coloca na fila de envio */
+function executar(tipo, dados) {
   S = carregar();
-  const r = fn(S);
-  if (r !== false) { salvar(); Sync.registrar(op, r); }
-  return r;
+  const ev = { id: uid() + uid(), tipo, dados };
+  if (aplicar(S, ev) === false) return false;
+  salvar(); Sync.registrar(ev);
+  return true;
 }
 
 /* ---------- utilidades ---------- */
@@ -232,73 +428,53 @@ let tab = 'mesas', mesaId = null, cat = 'esp', prato = false;
 function abrirMesa(nome) {
   nome = nome.trim().slice(0, 30);
   if (!nome) return toast('Digite o número ou nome da mesa');
-  mudar('abrirMesa', s => {
-    let m = s.mesas.find(x => x.nome.toLowerCase() === nome.toLowerCase());
-    if (!m) { m = { id: uid(), nome, ts: Date.now(), itens: [] }; s.mesas.push(m); }
-    mesaId = m.id;
-  });
+  S = carregar();
+  let m = S.mesas.find(x => x.nome.toLowerCase() === nome.toLowerCase());
+  if (m) mesaId = m.id;
+  else { mesaId = uid(); executar('abrirMesa', { mesaId, nome, ts: Date.now() }); }
   prato = false; fechar(); render(); scrollTo(0, 0);
 }
+function mesaAtual() { return S.mesas.find(x => x.id === (S.alias[mesaId] || mesaId)); }
 function adicionar(pid) {
-  let msg = '';
-  mudar('adicionar', s => {
-    const m = s.mesas.find(x => x.id === mesaId), p = prodDe(s, pid);
-    if (!m || !p) return false;
-    if (p.qtd <= 0) { msg = p.nome + ' está ESGOTADO'; return false; }   // bloqueio rígido
-    const comPrato = prato && comida(p);
-    p.qtd -= 1;
-    m.itens.push({ uid: uid(), pid, nome: p.nome, preco: p.preco, custo: p.custo, prato: comPrato,
-      pp: comPrato ? s.adicional.preco : 0, pc: comPrato ? s.adicional.custo : 0 });
-    if (comPrato) prato = false;
-    msg = '+1 ' + p.nome + (comPrato ? ' no prato' : '');
-  });
-  render(); if (msg) toast(msg);
+  S = carregar();
+  const m = mesaAtual(), p = prodDe(S, pid);
+  if (!m || !p) return render();
+  if (p.qtd <= 0) { render(); return toast(p.nome + ' está ESGOTADO'); }   // bloqueio rígido
+  const comPrato = prato && comida(p);
+  executar('adicionar', { mesaId: m.id, mesa: m.nome, ts: Date.now(), linha: { uid: uid(), pid, nome: p.nome, preco: p.preco, custo: p.custo,
+    prato: comPrato, pp: comPrato ? S.adicional.preco : 0, pc: comPrato ? S.adicional.custo : 0 } });
+  if (comPrato) prato = false;
+  render(); toast('+1 ' + p.nome + (comPrato ? ' no prato' : ''));
 }
 const chave = l => [l.pid, l.preco, l.prato ? l.pp : 'x'].join('|');
-function ultimaDoGrupo(m, k) { for (let i = m.itens.length - 1; i >= 0; i--) if (chave(m.itens[i]) === k) return i; return -1; }
+function ultimaDoGrupo(k) { S = carregar(); const m = mesaAtual(); return m && m.itens.filter(l => chave(l) === k).pop(); }
 function remover(k) {
-  mudar('remover', s => {
-    const m = s.mesas.find(x => x.id === mesaId); if (!m) return false;
-    const i = ultimaDoGrupo(m, k); if (i < 0) return false;
-    const [l] = m.itens.splice(i, 1), p = prodDe(s, l.pid);
-    if (p) p.qtd += 1;   // devolve ao estoque
-  });
-  render(); toast('Item removido e devolvido ao estoque');
+  const l = ultimaDoGrupo(k); if (!l) return render();
+  executar('remover', { uid: l.uid }); render(); toast('Item removido e devolvido ao estoque');
 }
 function alternarPrato(k) {
-  mudar('prato', s => {
-    const m = s.mesas.find(x => x.id === mesaId); if (!m) return false;
-    const i = ultimaDoGrupo(m, k); if (i < 0) return false;
-    const l = m.itens[i];
-    l.prato = !l.prato; l.pp = l.prato ? s.adicional.preco : 0; l.pc = l.prato ? s.adicional.custo : 0;
-  });
+  const l = ultimaDoGrupo(k); if (!l) return render();
+  executar('prato', { uid: l.uid, prato: !l.prato, pp: l.prato ? 0 : S.adicional.preco, pc: l.prato ? 0 : S.adicional.custo });
   render();
 }
 function cancelarMesa(id) {
-  mudar('cancelarMesa', s => {
-    const m = s.mesas.find(x => x.id === id); if (!m) return false;
-    m.itens.forEach(l => { const p = prodDe(s, l.pid); if (p) p.qtd += 1; });
-    s.mesas = s.mesas.filter(x => x !== m);
-  });
+  S = carregar();
+  const m = S.mesas.find(x => x.id === id);
+  if (m) executar('cancelarMesa', { mesaId: id, uids: m.itens.map(l => l.uid) });
   mesaId = null; fechar(); render(); toast('Mesa cancelada');
 }
+/* cobra somente os itens que estavam na tela de pagamento */
+let conferidos = [];
 function pagar(id, pag) {
-  const ok = mudar('pagar', s => {
-    const m = s.mesas.find(x => x.id === id); if (!m || !m.itens.length) return false;
-    s.vendas.push({ id: uid(), mesaId: m.id, mesa: m.nome, ts: Date.now(), pag, itens: m.itens });
-    s.mesas = s.mesas.filter(x => x !== m);
-  });
-  if (ok !== false) { mesaId = null; toast('Conta fechada no ' + pag); }
+  S = carregar();
+  const m = S.mesas.find(x => x.id === id);
+  if (m && m.itens.length !== conferidos.length) { render(); acoes.fecharConta(id); return toast('A comanda mudou. Confira o valor.'); }
+  if (m) { executar('pagar', { mesaId: id, vendaId: uid(), ts: Date.now(), pag, uids: conferidos }); mesaId = null; toast('Conta fechada no ' + pag); }
   fechar(); render();
 }
 function reabrir(vid) {
-  mudar('reabrir', s => {
-    const v = s.vendas.find(x => x.id === vid); if (!v) return false;
-    const usado = s.mesas.some(m => m.nome.toLowerCase() === v.mesa.toLowerCase());
-    mesaId = uid();
-    s.mesas.push({ id: mesaId, nome: usado ? v.mesa + ' (reaberta)' : v.mesa, ts: Date.now(), itens: v.itens });
-    s.vendas = s.vendas.filter(x => x !== v);
-  });
+  mesaId = uid();
+  executar('reabrir', { vendaId: vid, mesaId, ts: Date.now() });
   tab = 'mesas'; fechar(); render(); scrollTo(0, 0);
 }
 
@@ -316,20 +492,15 @@ function resumo(s) {
   return r;
 }
 function fecharTurno() {
-  mudar('fecharTurno', s => {
-    if (!s.vendas.length) return false;
-    const r = resumo(s), fim = Date.now();
-    s.turnos.unshift({ id: uid(), inicio: s.inicioTurno, fim, bruto: r.bruto, custo: r.custo, qtdVendas: r.qtdVendas,
-      pags: r.pags, itens: Object.entries(r.itens).map(([nome, n]) => ({ nome, n })) });
-    s.vendas = []; s.inicioTurno = fim;   // o estoque NÃO é alterado
-  });
+  S = carregar();
+  executar('fecharTurno', { turnoId: uid(), ts: Date.now(), vendaIds: S.vendas.map(v => v.id) });
   render(); toast('Turno fechado e salvo no histórico');
   abrir('<h3>Turno fechado</h3><p>Agora envie o backup para fora do celular (WhatsApp ou Drive).</p><button class="pri full" style="margin-top:12px" data-a="enviar">📤 Enviar backup</button>');
 }
 
 /* ---------- telas ---------- */
 function telaMesas() {
-  const m = S.mesas.find(x => x.id === mesaId);
+  const m = mesaAtual();
   if (!m) {
     mesaId = null;
     const semEstoque = S.produtos.every(p => !p.qtd);
@@ -361,7 +532,7 @@ function telaMesas() {
     <button class="bad" data-a="remover" data-v="${esc(k)}" aria-label="Remover 1">−1</button></div>`).join('') || '<p class="mut">Comanda vazia.</p>'}`;
 }
 function barra() {
-  const m = tab === 'mesas' && S.mesas.find(x => x.id === mesaId);
+  const m = tab === 'mesas' && mesaAtual();
   return m ? `<div class="row"><button class="grow" data-a="irComanda" style="text-align:left"><span class="total">${R(soma(m.itens))}</span> <span class="mut">${m.itens.length} item(ns)</span></button>
     <button class="ok" data-a="fecharConta" data-v="${esc(m.id)}">${m.itens.length ? 'Fechar conta' : 'Liberar mesa'}</button></div>` : '';
 }
@@ -408,10 +579,13 @@ function telaCaixa() {
 
 function render() {
   $('#app').innerHTML = (semStorage ? '<div class="alert"><b>Atenção:</b> este navegador não está salvando os dados. Abra o arquivo no Chrome ou Safari, fora do modo anônimo.</div>' : '') +
+    S.avisos.filter(a => !vistos().includes(a.id)).map(a => `<div class="alert">${esc(a.texto)} <button data-a="visto" data-v="${esc(a.id)}">Ok, vi</button></div>`).join('') +
     ({ mesas: telaMesas, estoque: telaEstoque, caixa: telaCaixa })[tab]();
   $('#bar').innerHTML = barra();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
 }
+
+const vistos = () => { try { return JSON.parse(localStorage.getItem(KEY + '_vistos')) || []; } catch (e) { return []; } };
 
 /* ---------- janelas ---------- */
 function abrir(html) { $('#sheet').innerHTML = html + '<button class="full" data-a="fechar" style="margin-top:10px">Voltar</button>'; $('#modal').hidden = false; }
@@ -426,7 +600,7 @@ function restaurar(txt) {
   try { d = JSON.parse(txt); } catch (e) { return toast('Arquivo inválido'); }
   if (!d || d.app !== 'vipcar' || !Array.isArray(d.produtos)) return toast('Este não é um backup do VIP Car');
   pendente = d;
-  confirmar('Restaurar backup?', 'Os dados atuais deste celular (estoque, mesas e caixa) serão substituídos.', 'confirmaRestaurar', '', 'Sim, substituir');
+  confirmar('Restaurar backup?', 'Estoque, mesas e caixa atuais serão substituídos. <b>Com a sincronização ligada, isso vale para TODOS os aparelhos.</b>', 'confirmaRestaurar', '', 'Sim, substituir');
 }
 
 /* ---------- backup fora do aparelho ---------- */
@@ -464,6 +638,7 @@ const acoes = {
     S = carregar();
     const m = S.mesas.find(x => x.id === v); if (!m) return render();
     if (!m.itens.length) return cancelarMesa(v);
+    conferidos = m.itens.map(l => l.uid);
     abrir(`<h3>${esc(m.nome)}</h3><p class="total">${R(soma(m.itens))}</p><p class="mut">${m.itens.map(l => esc(l.nome) + (l.prato ? ' (prato)' : '')).join(', ')}</p>
       <div class="two">${PAGS.map(p => `<button class="ok" style="min-height:64px" data-a="pagar" data-v="${p}" data-id="${esc(m.id)}">${p}</button>`).join('')}</div>`);
   },
@@ -474,7 +649,7 @@ const acoes = {
   fecharTurno,
   passo: (v, el) => {
     const id = el.dataset.id;
-    mudar('estoque', s => { const p = prodDe(s, id); p.qtd = int(p.qtd + Number(v)); });
+    executar('passo', { id, n: Number(v) });
     const p = prodDe(S, id), c = document.getElementById('e-' + id);
     c.querySelector('.qty').value = p.qtd; marcar(c, p.qtd);
   },
@@ -500,11 +675,9 @@ const acoes = {
     if (!nome) return toast('Digite o nome do produto');
     if (!CATS.some(c => c[0] === categoria)) return toast('Escolha uma categoria válida');
     if (custo == null || preco == null) return toast('Confira os valores de custo e venda');
-    if (!/^\\d{1,6}$/.test(String(qtd)) || !Number.isSafeInteger(qtd)) return toast('Informe um estoque entre 0 e 999999');
+    if (!/^\d{1,6}$/.test(String(qtd)) || !Number.isSafeInteger(qtd)) return toast('Informe um estoque entre 0 e 999999');
     if (S.produtos.some(p => p.nome.toLocaleLowerCase('pt-BR') === nome.toLocaleLowerCase('pt-BR'))) return toast('Já existe um produto com esse nome');
-    mudar('novoProduto', s => {
-      s.produtos.push({ id: 'p' + uid(), cat: categoria, nome, preco, custo, qtd, custom: true });
-    });
+    executar('sabor', { produto: { id: 'p' + uid(), cat: categoria, pai: null, nome, preco, custo, qtd, custom: true } });
     fechar(); tab = 'estoque'; render(); toast('Produto cadastrado');
   },
   novoSabor: v => {
@@ -516,10 +689,8 @@ const acoes = {
   salvarSabor: v => {
     const nome = $('#nomeSabor').value.trim();
     if (!nome) return toast('Digite o sabor');
-    mudar('sabor', s => {
-      const p = prodDe(s, v), base = p.nome.replace(' (todos os sabores)', '');
-      s.produtos.push({ id: 's' + uid(), cat: p.cat, pai: p.id, nome: base + ' – ' + nome, preco: p.preco, custo: p.custo, qtd: 0 });
-    });
+    const p = prodDe(S, v), base = p.nome.replace(' (todos os sabores)', '');
+    executar('sabor', { produto: { id: 's' + uid(), cat: p.cat, pai: p.id, nome: base + ' – ' + nome, preco: p.preco, custo: p.custo, qtd: 0 } });
     fechar(); render(); toast('Sabor adicionado');
   },
   excluirSabor: v => {
@@ -528,13 +699,7 @@ const acoes = {
     confirmar('Excluir este sabor?', 'O estoque dele será apagado. Vendas já feitas continuam no caixa.', 'confirmaExcluir', v, 'Excluir');
   },
   confirmaExcluir: v => {
-    mudar('excluirSabor', s => {
-      if (s.mesas.some(m => m.itens.some(l => l.pid === v))) return false;
-      /* guarda o custo nas vendas antes de apagar o sabor */
-      const p = prodDe(s, v); if (!p) return false;
-      s.vendas.forEach(x => x.itens.forEach(l => { if (l.pid === v && !l.custo) l.custo = p.custo; }));
-      s.produtos = s.produtos.filter(x => x !== p);
-    });
+    executar('excluirSabor', { id: v });
     fechar(); render();
   },
   enviar: enviarBackup,
@@ -560,16 +725,12 @@ const acoes = {
   lerColado: () => restaurar($('#colar').value),
   confirmaRestaurar: () => {
     if (!pendente) return;
-    S = normalizar(pendente); pendente = null; mesaId = null; salvar(); fechar(); render(); toast('Backup restaurado');
+    executar('restaurar', { estado: normalizar(pendente) }); pendente = null; mesaId = null; fechar(); render(); toast('Backup restaurado');
   },
-  sync: () => abrir(`<h3>☁️ Sincronização entre 2 celulares</h3>
-    <p><b>Ainda não está ativa.</b> Hoje cada celular tem seu próprio estoque e caixa, então use <b>um só aparelho</b> para vender.</p>
-    <p class="mut" style="margin-top:10px">Próximos passos com Supabase:</p>
-    <pre>1. Criar o projeto em supabase.com
-2. Criar as tabelas e a função "vender" (SQL comentado no código)
-3. Ativar login, RLS e Realtime
-4. Implementar Sync.iniciar() e Sync.registrar()
-5. Definir o que fazer sem internet: dois celulares offline não conseguem garantir o mesmo estoque</pre>`),
+  sync: telaNuvem, entrar, conectar,
+  sincronizar: () => { fechar(); Sync.ciclo(); toast('Sincronizando...'); },
+  sair: () => { gravarSync(null); fechar(); render(); pintarNuvem(); toast('Desconectado. Os dados continuam neste aparelho.'); },
+  visto: v => { try { localStorage.setItem(KEY + '_vistos', JSON.stringify(vistos().concat(v).slice(-50))); } catch (e) {} render(); },
   fechar
 };
 
@@ -588,7 +749,7 @@ document.addEventListener('input', e => {
   let v;
   if (f === 'qtd') { el.value = el.value.replace(/\D/g, '').slice(0, 6); v = int(el.value); }
   else { v = lerDinheiro(el.value); if (v == null) { if (f === 'preco') return; v = 0; } }
-  mudar('estoque', s => { const o = el.dataset.id === '@adic' ? s.adicional : prodDe(s, el.dataset.id); o[f] = v; });
+  executar('campo', { id: el.dataset.id, f, v });
   if (f === 'qtd') marcar(el.closest('.est'), v);
 });
 document.addEventListener('focusin', e => { if (e.target.dataset.f) setTimeout(() => e.target.select && e.target.select(), 0); });
@@ -613,6 +774,7 @@ document.addEventListener('change', e => {
 window.addEventListener('storage', e => { if (e.key === KEY) { S = carregar(); render(); } });
 
 S = carregar(); salvar(); render(); Sync.iniciar();
+document.addEventListener('focusout', () => setTimeout(atualizarTela, 50));
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 </script>
