@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151210">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>VIP Car Churrasquinho</title>
+<style>
+:root{--bg:#151210;--card:#221d1a;--card2:#2e2723;--txt:#f7f1ea;--mut:#b3a79c;--bra:#ff6a1f;--ok:#2fbf71;--warn:#ffc233;--bad:#ff4d4d;--line:#3d342e}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--txt);font:16px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:calc(170px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--bra);padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:18px}h1 b{color:var(--bra)}
+h2{font-size:15px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 8px}
+main{max-width:720px;margin:0 auto;padding:12px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--card2);border:1px solid var(--line);border-radius:12px;min-height:48px;padding:8px 12px;font-weight:700;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{cursor:not-allowed}
+.pri{background:var(--bra);border-color:var(--bra);color:#1b0d02}
+.ok{background:var(--ok);border-color:var(--ok);color:#04210f}
+.bad{color:var(--bad);border-color:var(--bad);background:transparent}
+.full{width:100%}
+input,textarea{width:100%;background:#100d0b;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:46px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center}.row>.grow{flex:1;min-width:0}
+.mut{color:var(--mut);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+@media(min-width:560px){.grid{grid-template-columns:repeat(3,1fr)}}
+.prod{position:relative;min-height:108px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+.prod .pn{font-size:15px}.prod .pp{color:var(--bra);font-size:17px}
+.prod .st{font-size:13px;color:var(--mut)}
+.prod.low{border-color:var(--warn)}.prod.low .st{color:var(--warn)}
+.prod.out{background:#1b1716;border:2px dashed var(--bad);color:#8d827a}
+.prod.out .pp{color:#8d827a}
+.prod.out .st{color:#fff;background:var(--bad);border-radius:6px;padding:2px 8px;font-weight:900;align-self:flex-start}
+.badge{position:absolute;top:-6px;right:-4px;background:var(--ok);color:#04210f;border-radius:20px;min-width:26px;padding:2px 7px;font-size:14px;text-align:center}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px}.chips button{white-space:nowrap;border-radius:30px}
+.chips button.on{background:var(--txt);color:#151210}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:6px}
+nav button{min-height:58px}nav button.on{background:var(--bra);color:#1b0d02}
+#bar{position:fixed;left:0;right:0;bottom:calc(71px + env(safe-area-inset-bottom));z-index:5;background:var(--card2);border-top:1px solid var(--line);padding:8px 12px}
+#bar:empty{display:none}
+.total{font-size:24px;font-weight:900}
+.mesas{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.mesa{min-height:96px;border-color:var(--bra)}
+.est.low{border-color:var(--warn)}.est.out{border-color:var(--bad)}
+.tag{font-size:12px;font-weight:900;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.tag.low{background:var(--warn);color:#221800}.tag.out{background:var(--bad);color:#fff}
+.qty{font-size:28px;font-weight:900;text-align:center}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+label{font-size:13px;color:var(--mut);display:block}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi .card{margin:0}.kpi strong{display:block;font-size:21px}
+.kpi .wide{grid-column:1/-1}.kpi .wide strong{font-size:30px;color:var(--ok)}
+#modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:flex-end;justify-content:center}
+#modal[hidden]{display:none}
+.sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:90vh;overflow:auto;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+.sheet h3{margin-bottom:10px}.stack{display:grid;gap:8px;margin-top:10px}
+#toast{position:fixed;left:12px;right:12px;top:70px;z-index:30;background:var(--txt);color:#151210;border-radius:12px;padding:12px;text-align:center;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+.alert{background:#4a1515;border:1px solid var(--bad);border-radius:10px;padding:10px;margin-bottom:10px}
+pre{background:#100d0b;border-radius:8px;padding:10px;overflow:auto;font-size:12px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>VIP Car</b> Churrasquinho</h1>
+  <button data-a="sync" aria-label="Sincronização">☁️</button>
+</header>
+<main id="app"><noscript>Ative o JavaScript para usar o app.</noscript></main>
+<div id="bar"></div>
+<nav>
+  <button data-a="tab" data-v="mesas">🍢 Mesas</button>
+  <button data-a="tab" data-v="estoque">📦 Estoque</button>
+  <button data-a="tab" data-v="caixa">💰 Caixa</button>
+</nav>
+<div id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+/* =========================================================================
+   SINCRONIZAÇÃO FUTURA ENTRE DOIS CELULARES (SUPABASE) — ainda DESATIVADA
+   -------------------------------------------------------------------------
+   IMPORTANTE: não envie o "estado inteiro" de um celular por cima do outro.
+   Se os dois venderem o último espetinho ao mesmo tempo, um sobrescreve o
+   outro. A baixa de estoque precisa ser feita NO SERVIDOR, de forma atômica.
+
+   -- SQL inicial (rodar no SQL Editor do Supabase)
+   create table produtos (
+     loja_id uuid, id text, nome text, preco int, custo int,   -- centavos
+     qtd int not null default 0 check (qtd >= 0),
+     primary key (loja_id, id));
+   create table mesas (
+     id text primary key, loja_id uuid, nome text, aberta_em timestamptz);
+   create table linhas (
+     id text primary key, mesa_id text references mesas on delete cascade,
+     produto_id text, preco int, custo int, adicional int default 0);
+   create table vendas (
+     id text primary key, loja_id uuid, dados jsonb, criada_em timestamptz);
+
+   -- baixa atômica: só vende se ainda houver estoque
+   create function vender(p_loja uuid, p_prod text, p_mesa text, p_linha text)
+   returns boolean language plpgsql as $$
+   begin
+     update produtos set qtd = qtd - 1
+       where loja_id = p_loja and id = p_prod and qtd > 0;
+     if not found then return false; end if;
+     insert into linhas(id, mesa_id, produto_id, preco, custo)
+       select p_linha, p_mesa, id, preco, custo from produtos
+       where loja_id = p_loja and id = p_prod;
+     return true;
+   end $$;
+
+   Também será preciso: função equivalente para devolver/fechar, login
+   (Supabase Auth), RLS ativado em TODAS as tabelas e Realtime ligado em
+   produtos, mesas, linhas e vendas. Nunca coloque a chave service_role aqui.
+   ========================================================================= */
+const Sync = {
+  ativo: false,
+  // Futuro: criar o cliente Supabase e assinar as mudanças (Realtime).
+  iniciar() {},
+  // Chamado a cada operação gravada. Futuro: enfileirar offline e enviar via RPC.
+  registrar(operacao, dados) { if (!this.ativo) return; }
+};
+
+const KEY = 'vipcar_v1';
+const CATS = [['esp','Espetinhos'],['lan','Lanches'],['beb','Sem álcool'],['cer','Cervejas e drinks']];
+const PAGS = ['Pix','Dinheiro','Débito','Crédito'];
+const BASE = [
+ ['esp','frango','Frango',999],['esp','queijo','Queijo',1100],['esp','boi','Boi',1199],['esp','misto','Misto',1199],
+ ['esp','coracao','Coração',1199],['esp','tulipa','Tulipa',1200],['esp','carnesol','Carne de sol',1450],
+ ['esp','medboi','Medalhão de boi com bacon',1499],['esp','medfrango','Medalhão de frango com bacon',1499],
+ ['lan','paoalho','Pão de alho (5 un.)',700],['lan','baguete','Baguete com carne de churrasco',1800],
+ ['beb','agua','Água sem gás 500 ml',300],['beb','aguagas','Água com gás 500 ml',400],['beb','guarana','Guaraná lata 350 ml',500],
+ ['beb','coca','Coca-Cola lata 350 ml',500],['beb','fanta','Fanta Laranja lata 350 ml',500],
+ ['beb','monster','Monster (todos os sabores)',1100],['beb','redbull','Red Bull lata 250 ml',1100],
+ ['cer','brahmalit','Brahma litrinho',450],['cer','brahmazero','Brahma Zero lata',500],['cer','brahma','Brahma lata',600],
+ ['cer','amstel','Amstel latão',600],['cer','itaipava','Itaipava latão',600],['cer','heinlatao','Heineken latão',1000],
+ ['cer','heinln','Long neck Heineken',1200],['cer','corona','Long neck Corona',1200],
+ ['cer','stella','Long neck Stella Artois Pure Gold',1200],['cer','skolbeats','Skol Beats',1300],
+ ['cer','pinkmoon','Chopp de vinho Pink Moon',1500]
+];
+
+/* ---------- estado ---------- */
+const int = v => Math.max(0, Math.min(999999, Math.floor(Number(v) || 0)));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function normalizar(d) {
+  d = d && typeof d === 'object' ? d : {};
+  const lista = a => Array.isArray(a) ? a.filter(x => x && typeof x === 'object') : [];
+  const salvos = lista(d.produtos);
+  const prod = (p, o) => ({ id: p.id, cat: p.cat, nome: p.nome, pai: p.pai || null,
+    preco: int(o && o.preco != null ? o.preco : p.preco), custo: int(o && o.custo), qtd: int(o && o.qtd) });
+  const produtos = BASE.map(([cat, id, nome, preco]) => prod({ cat, id, nome, preco }, salvos.find(x => x.id === id)));
+  salvos.forEach(x => {   // sabores criados pelo usuário
+    if (x.pai && !produtos.some(p => p.id === x.id) && CATS.some(c => c[0] === x.cat))
+      produtos.push(prod({ id: String(x.id), cat: x.cat, nome: String(x.nome), pai: String(x.pai), preco: x.preco }, x));
+  });
+  const linha = l => ({ uid: String(l.uid), pid: String(l.pid), nome: String(l.nome), preco: int(l.preco), custo: int(l.custo),
+    prato: !!l.prato, pp: int(l.pp), pc: int(l.pc) });
+  const venda = v => ({ id: String(v.id), mesaId: String(v.mesaId), mesa: String(v.mesa), ts: int0(v.ts), pag: PAGS.includes(v.pag) ? v.pag : PAGS[0], itens: lista(v.itens).map(linha) });
+  return {
+    app: 'vipcar', versao: 1,
+    produtos,
+    adicional: { preco: int(d.adicional && d.adicional.preco != null ? d.adicional.preco : 400), custo: int(d.adicional && d.adicional.custo) },
+    mesas: lista(d.mesas).map(m => ({ id: String(m.id), nome: String(m.nome), ts: int0(m.ts), itens: lista(m.itens).map(linha) })),
+    vendas: lista(d.vendas).map(venda),
+    turnos: lista(d.turnos).map(t => ({ id: String(t.id), inicio: int0(t.inicio), fim: int0(t.fim), bruto: int(t.bruto), custo: int(t.custo),
+      qtdVendas: int(t.qtdVendas), pags: Object.fromEntries(PAGS.map(p => [p, int(t.pags && t.pags[p])])),
+      itens: lista(t.itens).map(i => ({ nome: String(i.nome), n: int(i.n) })) })),
+    inicioTurno: int0(d.inicioTurno) || Date.now()
+  };
+}
+function int0(v) { return Math.max(0, Math.floor(Number(v) || 0)); }
+
+let semStorage = false, S;
+function carregar() {
+  let txt = null;
+  try { txt = localStorage.getItem(KEY); } catch (e) { semStorage = true; }
+  if (txt == null) return S || normalizar({});
+  try { return normalizar(JSON.parse(txt)); }
+  catch (e) { try { localStorage.setItem(KEY + '_corrompido', txt); } catch (_) {} return normalizar({}); }
+}
+function salvar() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); semStorage = false; }
+  catch (e) { semStorage = true; }
+}
+/* Toda alteração relê o que está salvo, altera e grava (evita estoque negativo mesmo com 2 abas abertas). */
+function mudar(op, fn) {
+  S = carregar();
+  const r = fn(S);
+  if (r !== false) { salvar(); Sync.registrar(op, r); }
+  return r;
+}
+
+/* ---------- utilidades ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const R = c => (c < 0 ? '-' : '') + 'R$ ' + (Math.abs(c) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dec = c => (c / 100).toFixed(2).replace('.', ',');
+const lerDinheiro = t => {
+  t = String(t).trim().replace(/[^\d.,]/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  const n = Number(t);
+  return t && isFinite(n) ? int(Math.round(n * 100)) : null;
+};
+const quando = t => new Date(t).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+const prodDe = (s, id) => s.produtos.find(p => p.id === id);
+const comida = p => p && (p.cat === 'esp' || p.cat === 'lan');
+const valor = l => l.preco + (l.prato ? l.pp : 0);
+const soma = itens => itens.reduce((t, l) => t + valor(l), 0);
+/* usa o custo da hora da venda; se estava 0, usa o custo cadastrado agora */
+function custoLinha(l) {
+  const p = prodDe(S, l.pid);
+  return (l.custo || (p ? p.custo : 0)) + (l.prato ? (l.pc || S.adicional.custo) : 0);
+}
+let toastT;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1600); }
+
+/* ---------- ações de mesa ---------- */
+let tab = 'mesas', mesaId = null, cat = 'esp', prato = false;
+
+function abrirMesa(nome) {
+  nome = nome.trim().slice(0, 30);
+  if (!nome) return toast('Digite o número ou nome da mesa');
+  mudar('abrirMesa', s => {
+    let m = s.mesas.find(x => x.nome.toLowerCase() === nome.toLowerCase());
+    if (!m) { m = { id: uid(), nome, ts: Date.now(), itens: [] }; s.mesas.push(m); }
+    mesaId = m.id;
+  });
+  prato = false; fechar(); render(); scrollTo(0, 0);
+}
+function adicionar(pid) {
+  let msg = '';
+  mudar('adicionar', s => {
+    const m = s.mesas.find(x => x.id === mesaId), p = prodDe(s, pid);
+    if (!m || !p) return false;
+    if (p.qtd <= 0) { msg = p.nome + ' está ESGOTADO'; return false; }   // bloqueio rígido
+    const comPrato = prato && comida(p);
+    p.qtd -= 1;
+    m.itens.push({ uid: uid(), pid, nome: p.nome, preco: p.preco, custo: p.custo, prato: comPrato,
+      pp: comPrato ? s.adicional.preco : 0, pc: comPrato ? s.adicional.custo : 0 });
+    if (comPrato) prato = false;
+    msg = '+1 ' + p.nome + (comPrato ? ' no prato' : '');
+  });
+  render(); if (msg) toast(msg);
+}
+const chave = l => [l.pid, l.preco, l.prato ? l.pp : 'x'].join('|');
+function ultimaDoGrupo(m, k) { for (let i = m.itens.length - 1; i >= 0; i--) if (chave(m.itens[i]) === k) return i; return -1; }
+function remover(k) {
+  mudar('remover', s => {
+    const m = s.mesas.find(x => x.id === mesaId); if (!m) return false;
+    const i = ultimaDoGrupo(m, k); if (i < 0) return false;
+    const [l] = m.itens.splice(i, 1), p = prodDe(s, l.pid);
+    if (p) p.qtd += 1;   // devolve ao estoque
+  });
+  render(); toast('Item removido e devolvido ao estoque');
+}
+function alternarPrato(k) {
+  mudar('prato', s => {
+    const m = s.mesas.find(x => x.id === mesaId); if (!m) return false;
+    const i = ultimaDoGrupo(m, k); if (i < 0) return false;
+    const l = m.itens[i];
+    l.prato = !l.prato; l.pp = l.prato ? s.adicional.preco : 0; l.pc = l.prato ? s.adicional.custo : 0;
+  });
+  render();
+}
+function cancelarMesa(id) {
+  mudar('cancelarMesa', s => {
+    const m = s.mesas.find(x => x.id === id); if (!m) return false;
+    m.itens.forEach(l => { const p = prodDe(s, l.pid); if (p) p.qtd += 1; });
+    s.mesas = s.mesas.filter(x => x !== m);
+  });
+  mesaId = null; fechar(); render(); toast('Mesa cancelada');
+}
+function pagar(id, pag) {
+  const ok = mudar('pagar', s => {
+    const m = s.mesas.find(x => x.id === id); if (!m || !m.itens.length) return false;
+    s.vendas.push({ id: uid(), mesaId: m.id, mesa: m.nome, ts: Date.now(), pag, itens: m.itens });
+    s.mesas = s.mesas.filter(x => x !== m);
+  });
+  if (ok !== false) { mesaId = null; toast('Conta fechada no ' + pag); }
+  fechar(); render();
+}
+function reabrir(vid) {
+  mudar('reabrir', s => {
+    const v = s.vendas.find(x => x.id === vid); if (!v) return false;
+    const usado = s.mesas.some(m => m.nome.toLowerCase() === v.mesa.toLowerCase());
+    mesaId = uid();
+    s.mesas.push({ id: mesaId, nome: usado ? v.mesa + ' (reaberta)' : v.mesa, ts: Date.now(), itens: v.itens });
+    s.vendas = s.vendas.filter(x => x !== v);
+  });
+  tab = 'mesas'; fechar(); render(); scrollTo(0, 0);
+}
+
+/* ---------- resumo e turno ---------- */
+function resumo(s) {
+  const r = { bruto: 0, custo: 0, qtdVendas: s.vendas.length, pags: Object.fromEntries(PAGS.map(p => [p, 0])), nPag: {}, itens: {}, semCusto: new Set() };
+  s.vendas.forEach(v => v.itens.forEach(l => {
+    const c = custoLinha(l);
+    r.bruto += valor(l); r.custo += c; r.pags[v.pag] += valor(l);
+    r.itens[l.nome] = (r.itens[l.nome] || 0) + 1;
+    const p = prodDe(s, l.pid);
+    if (!(l.custo || (p && p.custo))) r.semCusto.add(l.nome);
+  }));
+  s.vendas.forEach(v => r.nPag[v.pag] = (r.nPag[v.pag] || 0) + 1);
+  return r;
+}
+function fecharTurno() {
+  mudar('fecharTurno', s => {
+    if (!s.vendas.length) return false;
+    const r = resumo(s), fim = Date.now();
+    s.turnos.unshift({ id: uid(), inicio: s.inicioTurno, fim, bruto: r.bruto, custo: r.custo, qtdVendas: r.qtdVendas,
+      pags: r.pags, itens: Object.entries(r.itens).map(([nome, n]) => ({ nome, n })) });
+    s.vendas = []; s.inicioTurno = fim;   // o estoque NÃO é alterado
+  });
+  render(); toast('Turno fechado e salvo no histórico');
+  abrir('<h3>Turno fechado</h3><p>Agora envie o backup para fora do celular (WhatsApp ou Drive).</p><button class="pri full" style="margin-top:12px" data-a="enviar">📤 Enviar backup</button>');
+}
+
+/* ---------- telas ---------- */
+function telaMesas() {
+  const m = S.mesas.find(x => x.id === mesaId);
+  if (!m) {
+    mesaId = null;
+    const semEstoque = S.produtos.every(p => !p.qtd);
+    return (semEstoque ? '<div class="alert">Estoque zerado. Faça a contagem na aba <b>Estoque</b> para liberar as vendas.</div>' : '') +
+      '<div class="row"><input id="nomeMesa" class="grow" placeholder="Nº ou nome da mesa" maxlength="30" enterkeyhint="done"><button class="pri" data-a="abrir">Abrir</button></div>' +
+      '<h2>Abrir rápido</h2><div class="steps">' +
+      [1,2,3,4,5,6,7,8].map(n => `<button data-a="rapida" data-v="Mesa ${n}">Mesa ${n}</button>`).join('') +
+      '</div><h2>Mesas abertas (' + S.mesas.length + ')</h2>' +
+      (S.mesas.length ? '<div class="mesas">' + S.mesas.map(x =>
+        `<button class="mesa" data-a="ver" data-v="${esc(x.id)}">${esc(x.nome)}<div class="total">${R(soma(x.itens))}</div><div class="mut">${x.itens.length} item(ns)</div></button>`).join('') + '</div>'
+        : '<p class="mut">Nenhuma mesa aberta.</p>');
+  }
+  const temSabor = id => S.produtos.some(p => p.pai === id);
+  const prods = S.produtos.filter(p => p.cat === cat && !(temSabor(p.id) && !p.qtd));
+  const grupos = {};
+  m.itens.forEach(l => { const k = chave(l); (grupos[k] = grupos[k] || { l, n: 0 }).n++; });
+  return `<div class="row"><button data-a="voltar">← Mesas</button><h3 class="grow">${esc(m.nome)}</h3><button class="bad" data-a="pedirCancelar" data-v="${esc(m.id)}">Cancelar mesa</button></div>
+  <h2>Adicionar item</h2>
+  <div class="chips">${CATS.map(c => `<button class="${c[0] === cat ? 'on' : ''}" data-a="cat" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>
+  ${cat === 'esp' || cat === 'lan' ? `<button class="full ${prato ? 'ok' : ''}" data-a="prato" aria-pressed="${prato}">${prato ? '✓ Próximo item vai NO PRATO' : '🍽️ Próximo item no prato'} (+ ${R(S.adicional.preco)})</button><div style="height:12px"></div>` : ''}
+  <div class="grid">${prods.map(p => {
+    const n = m.itens.filter(l => l.pid === p.id).length, out = p.qtd <= 0;
+    return `<button class="prod ${out ? 'out' : p.qtd <= 3 ? 'low' : ''}" data-a="add" data-v="${esc(p.id)}" ${out ? 'disabled' : ''}>
+      ${n ? `<span class="badge">${n}</span>` : ''}<span class="pn">${esc(p.nome)}</span><span class="pp">${R(p.preco)}</span><span class="st">${out ? 'ESGOTADO' : 'Disponível: ' + p.qtd}</span></button>`;
+  }).join('')}</div>
+  <h2 id="comanda">Comanda</h2>
+  ${Object.entries(grupos).map(([k, g]) => `<div class="card row"><div class="grow"><b>${g.n}× ${esc(g.l.nome)}</b>${g.l.prato ? ' <span class="tag low">NO PRATO</span>' : ''}<div class="mut">${R(valor(g.l) * g.n)}</div></div>
+    ${comida(prodDe(S, g.l.pid)) ? `<button data-a="pratoLinha" data-v="${esc(k)}">${g.l.prato ? '− prato' : '+ prato'}</button>` : ''}
+    <button class="bad" data-a="remover" data-v="${esc(k)}" aria-label="Remover 1">−1</button></div>`).join('') || '<p class="mut">Comanda vazia.</p>'}`;
+}
+function barra() {
+  const m = tab === 'mesas' && S.mesas.find(x => x.id === mesaId);
+  return m ? `<div class="row"><button class="grow" data-a="irComanda" style="text-align:left"><span class="total">${R(soma(m.itens))}</span> <span class="mut">${m.itens.length} item(ns)</span></button>
+    <button class="ok" data-a="fecharConta" data-v="${esc(m.id)}">${m.itens.length ? 'Fechar conta' : 'Liberar mesa'}</button></div>` : '';
+}
+
+const estado = q => q <= 0 ? 'out' : q <= 3 ? 'low' : '';
+const etiqueta = q => q <= 0 ? '<span class="tag out">ESGOTADO</span>' : q <= 3 ? '<span class="tag low">ESTOQUE BAIXO</span>' : '';
+function telaEstoque() {
+  const campo = (f, id, v, rot) => `<label>${rot}<input data-f="${f}" data-id="${esc(id)}" inputmode="decimal" value="${dec(v)}" autocomplete="off"></label>`;
+  return '<p class="mut">Contagem rápida: digite o que está <b>disponível</b>. Itens já lançados em mesas abertas já foram descontados. Tudo é salvo na hora.</p>' +
+    CATS.map(([c, nome]) => `<h2>${nome}</h2>` + S.produtos.filter(p => p.cat === c).map(p =>
+      `<div class="card est ${estado(p.qtd)}" id="e-${esc(p.id)}">
+        <div class="row"><b class="grow">${esc(p.nome)}</b><span class="al">${etiqueta(p.qtd)}</span></div>
+        <input class="qty" data-f="qtd" data-id="${esc(p.id)}" inputmode="numeric" pattern="[0-9]*" value="${p.qtd}" aria-label="Quantidade de ${esc(p.nome)}" autocomplete="off" enterkeyhint="next" style="margin-top:8px">
+        <div class="steps">${[-1,1,5,10].map(n => `<button data-a="passo" data-id="${esc(p.id)}" data-v="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div>
+        <div class="two">${campo('custo', p.id, p.custo, 'Custo (R$)')}${campo('preco', p.id, p.preco, 'Venda (R$)')}</div>
+        ${(c === 'beb' || c === 'cer') && !p.pai ? `<button class="full" style="margin-top:8px" data-a="novoSabor" data-v="${esc(p.id)}">+ Separar por sabor</button>` : ''}
+        ${p.pai ? `<button class="bad full" style="margin-top:8px" data-a="excluirSabor" data-v="${esc(p.id)}">Excluir sabor</button>` : ''}
+      </div>`).join('')).join('') +
+    `<h2>Adicional no prato</h2><div class="card"><div class="mut">Não controla estoque e nunca esgota.</div>
+      <div class="two">${campo('custo', '@adic', S.adicional.custo, 'Custo (R$)')}${campo('preco', '@adic', S.adicional.preco, 'Venda (R$)')}</div></div>
+    <h2>Backup</h2><p class="mut">${ultimoBackup()}</p><div class="stack"><button class="pri" data-a="enviar">📤 Enviar backup (WhatsApp / Drive)</button><button data-a="exportar">⬇️ Salvar backup (JSON)</button><button data-a="importar">⬆️ Restaurar backup</button></div>`;
+}
+
+function telaCaixa() {
+  const r = resumo(S);
+  return `<div class="kpi"><div class="card wide">Lucro líquido estimado<strong>${R(r.bruto - r.custo)}</strong></div>
+    <div class="card">Faturamento bruto<strong>${R(r.bruto)}</strong></div><div class="card">Custo estimado<strong>${R(r.custo)}</strong></div></div>
+    <p class="mut" style="margin-top:6px">Turno desde ${quando(S.inicioTurno)} · ${r.qtdVendas} conta(s). Lucro = vendas − custo dos itens (não inclui carvão, taxas de cartão etc.).</p>
+    ${r.semCusto.size ? `<div class="alert" style="margin-top:8px">${r.semCusto.size} item(ns) vendido(s) sem preço de custo: o lucro está acima do real. Preencha em Estoque.</div>` : ''}
+    <h2>Por forma de pagamento</h2><div class="kpi">${PAGS.map(p => `<div class="card">${p} <span class="mut">(${r.nPag[p] || 0})</span><strong>${R(r.pags[p])}</strong></div>`).join('')}</div>
+    <h2>Mesas a receber (${S.mesas.length})</h2>
+    ${S.mesas.map(m => `<div class="card row"><div class="grow"><b>${esc(m.nome)}</b><div>${R(soma(m.itens))}</div></div><button class="ok" data-a="fecharConta" data-v="${esc(m.id)}">${m.itens.length ? 'Fechar conta' : 'Liberar'}</button></div>`).join('') || '<p class="mut">Nenhuma mesa aberta.</p>'}
+    <h2>Contas fechadas no turno</h2>
+    ${S.vendas.slice().reverse().map(v => `<div class="card row"><div class="grow"><b>${esc(v.mesa)}</b> · ${R(soma(v.itens))}<div class="mut">${v.pag} · ${quando(v.ts)}</div></div><button data-a="pedirReabrir" data-v="${esc(v.id)}">Reabrir</button></div>`).join('') || '<p class="mut">Nenhuma venda ainda.</p>'}
+    <button class="pri full" data-a="pedirTurno" ${S.vendas.length ? '' : 'disabled style="opacity:.4"'}>Fechar turno e zerar caixa</button>
+    <h2>Backup</h2><p class="mut">${ultimoBackup()}</p><button class="full" data-a="enviar">📤 Enviar backup (WhatsApp / Drive)</button>
+    <h2>Histórico de turnos</h2>
+    ${S.turnos.map(t => `<details class="card"><summary><b>${quando(t.fim)}</b> · ${R(t.bruto)}</summary>
+      <p>Início: ${quando(t.inicio)}<br>Contas: ${t.qtdVendas}<br>Custo: ${R(t.custo)}<br>Lucro: <b>${R(t.bruto - t.custo)}</b></p>
+      <p style="margin-top:8px">${PAGS.map(p => `${p}: ${R(t.pags[p])}`).join('<br>')}</p>
+      <p class="mut" style="margin-top:8px">${t.itens.map(i => `${i.n}× ${esc(i.nome)}`).join('<br>')}</p></details>`).join('') || '<p class="mut">Nenhum turno fechado.</p>'}`;
+}
+
+function render() {
+  $('#app').innerHTML = (semStorage ? '<div class="alert"><b>Atenção:</b> este navegador não está salvando os dados. Abra o arquivo no Chrome ou Safari, fora do modo anônimo.</div>' : '') +
+    ({ mesas: telaMesas, estoque: telaEstoque, caixa: telaCaixa })[tab]();
+  $('#bar').innerHTML = barra();
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
+}
+
+/* ---------- janelas ---------- */
+function abrir(html) { $('#sheet').innerHTML = html + '<button class="full" data-a="fechar" style="margin-top:10px">Voltar</button>'; $('#modal').hidden = false; }
+function fechar() { $('#modal').hidden = true; $('#sheet').innerHTML = ''; }
+function confirmar(titulo, texto, acao, v, rotulo) {
+  abrir(`<h3>${titulo}</h3><p>${texto}</p><button class="pri full" style="margin-top:12px" data-a="${acao}" data-v="${esc(v || '')}">${rotulo}</button>`);
+}
+const jsonBackup = () => JSON.stringify(carregar(), null, 2);
+let pendente = null;
+function restaurar(txt) {
+  let d;
+  try { d = JSON.parse(txt); } catch (e) { return toast('Arquivo inválido'); }
+  if (!d || d.app !== 'vipcar' || !Array.isArray(d.produtos)) return toast('Este não é um backup do VIP Car');
+  pendente = d;
+  confirmar('Restaurar backup?', 'Os dados atuais deste celular (estoque, mesas e caixa) serão substituídos.', 'confirmaRestaurar', '', 'Sim, substituir');
+}
+
+/* ---------- backup fora do aparelho ---------- */
+const KEY_BK = KEY + '_ultimo_backup';
+function ultimoBackup() {
+  let t = 0; try { t = Number(localStorage.getItem(KEY_BK)); } catch (e) {}
+  return t ? 'Último envio/download: ' + quando(t) : '⚠️ Nenhum backup enviado ainda.';
+}
+function marcarBackup() { try { localStorage.setItem(KEY_BK, Date.now()); } catch (e) {} render(); }
+async function enviarBackup() {
+  /* .txt porque o Chrome no Android não compartilha arquivos .json */
+  const d = new Date();
+  const nome = 'backup-vipcar-' + d.toLocaleDateString('sv') + '-' + d.toTimeString().slice(0, 5).replace(':', 'h') + '.txt';
+  const arq = new File([jsonBackup()], nome, { type: 'text/plain' });
+  if (navigator.canShare && navigator.canShare({ files: [arq] })) {
+    try { await navigator.share({ files: [arq], title: nome }); fechar(); marcarBackup(); }
+    catch (e) { if (e.name !== 'AbortError') acoes.exportar(); }
+  } else acoes.exportar();
+}
+
+/* ---------- eventos ---------- */
+const acoes = {
+  tab: v => { tab = v; render(); scrollTo(0, 0); },
+  abrir: () => abrirMesa($('#nomeMesa').value),
+  rapida: abrirMesa,
+  ver: v => { mesaId = v; prato = false; render(); scrollTo(0, 0); },
+  voltar: () => { mesaId = null; render(); },
+  cat: v => { cat = v; render(); },
+  prato: () => { prato = !prato; render(); },
+  add: adicionar, remover, pratoLinha: alternarPrato,
+  irComanda: () => $('#comanda').scrollIntoView({ behavior: 'smooth' }),
+  pedirCancelar: v => confirmar('Cancelar a mesa?', 'Todos os itens voltam ao estoque e nada é cobrado.', 'cancelarMesa', v, 'Sim, cancelar mesa'),
+  cancelarMesa,
+  fecharConta: v => {
+    S = carregar();
+    const m = S.mesas.find(x => x.id === v); if (!m) return render();
+    if (!m.itens.length) return cancelarMesa(v);
+    abrir(`<h3>${esc(m.nome)}</h3><p class="total">${R(soma(m.itens))}</p><p class="mut">${m.itens.map(l => esc(l.nome) + (l.prato ? ' (prato)' : '')).join(', ')}</p>
+      <div class="two">${PAGS.map(p => `<button class="ok" style="min-height:64px" data-a="pagar" data-v="${p}" data-id="${esc(m.id)}">${p}</button>`).join('')}</div>`);
+  },
+  pagar: (v, el) => pagar(el.dataset.id, v),
+  pedirReabrir: v => confirmar('Reabrir esta conta?', 'A venda sai do caixa e volta para Mesas. O estoque não muda.', 'reabrir', v, 'Reabrir'),
+  reabrir,
+  pedirTurno: () => confirmar('Fechar o turno?', 'O resumo vai para o histórico e o caixa é zerado. O estoque é mantido.' + (S.mesas.length ? ` <b>${S.mesas.length} mesa(s) aberta(s)</b> continuam e entram no próximo turno.` : ''), 'fecharTurno', '', 'Sim, fechar turno'),
+  fecharTurno,
+  passo: (v, el) => {
+    const id = el.dataset.id;
+    mudar('estoque', s => { const p = prodDe(s, id); p.qtd = int(p.qtd + Number(v)); });
+    const p = prodDe(S, id), c = document.getElementById('e-' + id);
+    c.querySelector('.qty').value = p.qtd; marcar(c, p.qtd);
+  },
+  novoSabor: v => {
+    const p = prodDe(S, v);
+    abrir(`<h3>Novo sabor de ${esc(p.nome)}</h3><input id="nomeSabor" maxlength="40" placeholder="Nome do sabor">
+      <p class="mut" style="margin-top:6px">O sabor começa com estoque 0. O item geral some das Mesas enquanto estiver zerado.</p>
+      <button class="pri full" style="margin-top:10px" data-a="salvarSabor" data-v="${esc(v)}">Adicionar</button>`);
+  },
+  salvarSabor: v => {
+    const nome = $('#nomeSabor').value.trim();
+    if (!nome) return toast('Digite o sabor');
+    mudar('sabor', s => {
+      const p = prodDe(s, v), base = p.nome.replace(' (todos os sabores)', '');
+      s.produtos.push({ id: 's' + uid(), cat: p.cat, pai: p.id, nome: base + ' – ' + nome, preco: p.preco, custo: p.custo, qtd: 0 });
+    });
+    fechar(); render(); toast('Sabor adicionado');
+  },
+  excluirSabor: v => {
+    S = carregar();
+    if (S.mesas.some(m => m.itens.some(l => l.pid === v))) return toast('Sabor está em uma mesa aberta');
+    confirmar('Excluir este sabor?', 'O estoque dele será apagado. Vendas já feitas continuam no caixa.', 'confirmaExcluir', v, 'Excluir');
+  },
+  confirmaExcluir: v => {
+    mudar('excluirSabor', s => {
+      if (s.mesas.some(m => m.itens.some(l => l.pid === v))) return false;
+      /* guarda o custo nas vendas antes de apagar o sabor */
+      const p = prodDe(s, v); if (!p) return false;
+      s.vendas.forEach(x => x.itens.forEach(l => { if (l.pid === v && !l.custo) l.custo = p.custo; }));
+      s.produtos = s.produtos.filter(x => x !== p);
+    });
+    fechar(); render();
+  },
+  enviar: enviarBackup,
+  exportar: () => {
+    abrir(`<h3>Backup</h3><p class="mut">Baixe o arquivo ou copie o texto e guarde em local seguro (ex.: envie para você no WhatsApp).</p>
+      <div class="stack"><button class="pri" data-a="baixar">Baixar arquivo .json</button><button data-a="copiar">Copiar texto</button><textarea id="txtBackup" rows="5" readonly>${esc(jsonBackup())}</textarea></div>`);
+  },
+  baixar: () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([jsonBackup()], { type: 'application/json' }));
+    a.download = 'backup-vipcar-' + new Date().toLocaleDateString('sv') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    marcarBackup();
+  },
+  copiar: () => {
+    const t = $('#txtBackup'); t.select();
+    const manual = () => toast(document.execCommand('copy') ? 'Copiado' : 'Selecione o texto e copie');
+    navigator.clipboard ? navigator.clipboard.writeText(t.value).then(() => toast('Copiado'), manual) : manual();
+  },
+  importar: () => abrir(`<h3>Restaurar backup</h3><div class="stack"><label>Escolha o arquivo<input type="file" id="arq" accept=".json,.txt,application/json,text/plain"></label>
+    <label>ou cole o texto<textarea id="colar" rows="4"></textarea></label><button class="pri" data-a="lerColado">Restaurar texto colado</button></div>`),
+  lerColado: () => restaurar($('#colar').value),
+  confirmaRestaurar: () => {
+    if (!pendente) return;
+    S = normalizar(pendente); pendente = null; mesaId = null; salvar(); fechar(); render(); toast('Backup restaurado');
+  },
+  sync: () => abrir(`<h3>☁️ Sincronização entre 2 celulares</h3>
+    <p><b>Ainda não está ativa.</b> Hoje cada celular tem seu próprio estoque e caixa, então use <b>um só aparelho</b> para vender.</p>
+    <p class="mut" style="margin-top:10px">Próximos passos com Supabase:</p>
+    <pre>1. Criar o projeto em supabase.com
+2. Criar as tabelas e a função "vender" (SQL comentado no código)
+3. Ativar login, RLS e Realtime
+4. Implementar Sync.iniciar() e Sync.registrar()
+5. Definir o que fazer sem internet: dois celulares offline não conseguem garantir o mesmo estoque</pre>`),
+  fechar
+};
+
+/* marca alerta no cartão sem redesenhar (mantém o teclado aberto) */
+function marcar(c, q) {
+  c.classList.remove('low', 'out'); if (estado(q)) c.classList.add(estado(q));
+  c.querySelector('.al').innerHTML = etiqueta(q);
+}
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal') return fechar();
+  const b = e.target.closest('[data-a]');
+  if (b && !b.disabled) acoes[b.dataset.a](b.dataset.v, b);
+});
+document.addEventListener('input', e => {
+  const el = e.target, f = el.dataset.f; if (!f) return;
+  let v;
+  if (f === 'qtd') { el.value = el.value.replace(/\D/g, '').slice(0, 6); v = int(el.value); }
+  else { v = lerDinheiro(el.value); if (v == null) { if (f === 'preco') return; v = 0; } }
+  mudar('estoque', s => { const o = el.dataset.id === '@adic' ? s.adicional : prodDe(s, el.dataset.id); o[f] = v; });
+  if (f === 'qtd') marcar(el.closest('.est'), v);
+});
+document.addEventListener('focusin', e => { if (e.target.dataset.f) setTimeout(() => e.target.select && e.target.select(), 0); });
+document.addEventListener('focusout', e => {
+  const el = e.target, f = el.dataset.f; if (!f) return;
+  const o = el.dataset.id === '@adic' ? S.adicional : prodDe(S, el.dataset.id);
+  if (o) el.value = f === 'qtd' ? o.qtd : dec(o[f]);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'nomeMesa') abrirMesa(e.target.value);
+  else if (e.target.dataset.f === 'qtd') {
+    const t = [...document.querySelectorAll('.qty')], n = t[t.indexOf(e.target) + 1];
+    n ? n.focus() : e.target.blur();
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'arq' && e.target.files[0]) {
+    const r = new FileReader(); r.onload = () => restaurar(r.result); r.readAsText(e.target.files[0]);
+  }
+});
+window.addEventListener('storage', e => { if (e.key === KEY) { S = carregar(); render(); } });
+
+S = carregar(); salvar(); render(); Sync.iniciar();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+</script>
+</body>
+</html>
