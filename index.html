@@ -158,9 +158,12 @@ function normalizar(d) {
   const prod = (p, o) => ({ id: p.id, cat: p.cat, nome: p.nome, pai: p.pai || null,
     preco: int(o && o.preco != null ? o.preco : p.preco), custo: int(o && o.custo), qtd: int(o && o.qtd) });
   const produtos = BASE.map(([cat, id, nome, preco]) => prod({ cat, id, nome, preco }, salvos.find(x => x.id === id)));
-  salvos.forEach(x => {   // sabores criados pelo usuário
-    if (x.pai && !produtos.some(p => p.id === x.id) && CATS.some(c => c[0] === x.cat))
-      produtos.push(prod({ id: String(x.id), cat: x.cat, nome: String(x.nome), pai: String(x.pai), preco: x.preco }, x));
+  salvos.forEach(x => {   // sabores e produtos criados pelo usuário
+    if ((x.pai || x.custom) && !produtos.some(p => p.id === x.id) && CATS.some(c => c[0] === x.cat)) {
+      const novo = prod({ id: String(x.id), cat: x.cat, nome: String(x.nome), pai: x.pai ? String(x.pai) : null, preco: x.preco }, x);
+      if (x.custom) novo.custom = true;
+      produtos.push(novo);
+    }
   });
   const linha = l => ({ uid: String(l.uid), pid: String(l.pid), nome: String(l.nome), preco: int(l.preco), custo: int(l.custo),
     prato: !!l.prato, pp: int(l.pp), pc: int(l.pc) });
@@ -368,6 +371,7 @@ const etiqueta = q => q <= 0 ? '<span class="tag out">ESGOTADO</span>' : q <= 3 
 function telaEstoque() {
   const campo = (f, id, v, rot) => `<label>${rot}<input data-f="${f}" data-id="${esc(id)}" inputmode="decimal" value="${dec(v)}" autocomplete="off"></label>`;
   return '<p class="mut">Contagem rápida: digite o que está <b>disponível</b>. Itens já lançados em mesas abertas já foram descontados. Tudo é salvo na hora.</p>' +
+    '<button class="pri full" style="margin:10px 0 16px" data-a="novoProduto">＋ Cadastrar novo produto</button>' +
     CATS.map(([c, nome]) => `<h2>${nome}</h2>` + S.produtos.filter(p => p.cat === c).map(p =>
       `<div class="card est ${estado(p.qtd)}" id="e-${esc(p.id)}">
         <div class="row"><b class="grow">${esc(p.nome)}</b><span class="al">${etiqueta(p.qtd)}</span></div>
@@ -473,6 +477,35 @@ const acoes = {
     mudar('estoque', s => { const p = prodDe(s, id); p.qtd = int(p.qtd + Number(v)); });
     const p = prodDe(S, id), c = document.getElementById('e-' + id);
     c.querySelector('.qty').value = p.qtd; marcar(c, p.qtd);
+  },
+  novoProduto: () => abrir(`<h3>Novo produto</h3>
+    <div class="stack">
+      <label>Nome do produto<input id="novoNome" maxlength="50" placeholder="Ex.: Espetinho de linguiça" autocomplete="off"></label>
+      <label>Categoria<select id="novaCategoria">${CATS.map(c => `<option value="${c[0]}">${c[1]}</option>`).join('')}</select></label>
+      <div class="two">
+        <label>Custo (R$)<input id="novoCusto" inputmode="decimal" placeholder="0,00"></label>
+        <label>Venda (R$)<input id="novoPreco" inputmode="decimal" placeholder="0,00"></label>
+      </div>
+      <label>Estoque inicial<input id="novoQtd" inputmode="numeric" pattern="[0-9]*" value="0"></label>
+      <p class="mut">O produto ficará disponível na categoria escolhida e poderá ser contado/ajustado na aba Estoque.</p>
+      <button class="pri full" data-a="salvarProduto">Salvar produto</button>
+    </div>`),
+  salvarProduto: () => {
+    const nome = $('#novoNome').value.trim().slice(0, 50);
+    const categoria = $('#novaCategoria').value;
+    const custo = lerDinheiro($('#novoCusto').value || '0');
+    const preco = lerDinheiro($('#novoPreco').value || '0');
+    const qtdTexto = $('#novoQtd').value.trim();
+    const qtd = qtdTexto === '' ? 0 : Number(qtdTexto);
+    if (!nome) return toast('Digite o nome do produto');
+    if (!CATS.some(c => c[0] === categoria)) return toast('Escolha uma categoria válida');
+    if (custo == null || preco == null) return toast('Confira os valores de custo e venda');
+    if (!/^\\d{1,6}$/.test(String(qtd)) || !Number.isSafeInteger(qtd)) return toast('Informe um estoque entre 0 e 999999');
+    if (S.produtos.some(p => p.nome.toLocaleLowerCase('pt-BR') === nome.toLocaleLowerCase('pt-BR'))) return toast('Já existe um produto com esse nome');
+    mudar('novoProduto', s => {
+      s.produtos.push({ id: 'p' + uid(), cat: categoria, nome, preco, custo, qtd, custom: true });
+    });
+    fechar(); tab = 'estoque'; render(); toast('Produto cadastrado');
   },
   novoSabor: v => {
     const p = prodDe(S, v);
